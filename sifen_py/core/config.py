@@ -45,6 +45,7 @@ class SifenConfig:
         timbrado_numero: str = '00000000',
         timbrado_fecha: Optional[str] = None,
         csc_id: str = '0001',
+        logo_path: Optional[str] = None,
     ):
         # Validar ambiente
         if ambiente not in [AMBIENTE_TEST, AMBIENTE_PRODUCCION]:
@@ -70,6 +71,7 @@ class SifenConfig:
         self.email = email
         self.timbrado_numero = str(timbrado_numero).zfill(8)[:8]
         self.csc_id = str(csc_id).zfill(4)
+        self.logo_path = logo_path
         from datetime import datetime
         self.timbrado_fecha = timbrado_fecha or datetime.now().strftime('%Y-%m-%d')
 

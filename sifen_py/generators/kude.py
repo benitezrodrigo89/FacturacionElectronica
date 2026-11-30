@@ -157,16 +157,16 @@ class KuDEGenerator:
         tipo = int(data.get('tipoDocumento', 1))
         story = []
 
+        # Usar logo del config si no se pasa explícitamente
+        if logo_path is None:
+            logo_path = getattr(self.config, 'logo_path', None)
+
         # Cabecera emisor + título
         story.extend(self._seccion_cabecera(data, tipo, logo_path))
         story.append(Spacer(1, 3 * mm))
 
-        # Datos del documento
-        story.extend(self._seccion_documento(data, cdc, estado, numero_protocolo, fecha_procesamiento))
-        story.append(Spacer(1, 3 * mm))
-
         # Datos del receptor
-        story.extend(self._seccion_receptor(data, tipo))
+        story.extend(self._seccion_receptor(data, tipo, data.get('fecha')))
         story.append(Spacer(1, 3 * mm))
 
         # Sección específica para NCE / NDE: motivo + documento referenciado
@@ -215,7 +215,7 @@ class KuDEGenerator:
         label_tipo = TIPO_DOC_LABELS.get(tipo, 'DOCUMENTO ELECTRÓNICO')
         result = []
 
-        # Banner de ambiente de prueba — ancho completo, fuera de la tabla del emisor
+        # Banner de ambiente de prueba
         if cfg.es_test():
             banner_tabla = Table(
                 [[Paragraph('AMBIENTE DE PRUEBA — NO VÁLIDO COMO COMPROBANTE', self._estilos['test_banner'])]],
@@ -231,57 +231,43 @@ class KuDEGenerator:
             result.append(banner_tabla)
             result.append(Spacer(1, 1 * mm))
 
-        # Columna izquierda: logo (opcional) + datos del emisor
-        emisor_lines = [
-            Paragraph(cfg.razon_social.upper(), self._estilos['emisor_nombre']),
-            Paragraph(f"RUC: {cfg.ruc}", self._estilos['emisor_dato']),
-        ]
-        if cfg.actividad_economica:
-            emisor_lines.append(Paragraph(f"Actividad Económica: {cfg.actividad_economica}", self._estilos['emisor_dato']))
-        if cfg.direccion:
-            emisor_lines.append(Paragraph(f"Dirección: {cfg.direccion}", self._estilos['emisor_dato']))
-        if cfg.telefono:
-            emisor_lines.append(Paragraph(f"Tel: {cfg.telefono}", self._estilos['emisor_dato']))
-        if cfg.email:
-            emisor_lines.append(Paragraph(f"Email: {cfg.email}", self._estilos['emisor_dato']))
+        # Columna izquierda: logo arriba + datos del emisor abajo (sin RUC)
+        left_cell = []
+        if logo_path:
+            try:
+                logo_img = RLImage(logo_path, width=55 * mm, height=22 * mm, kind='proportional')
+                left_cell.append(logo_img)
+                left_cell.append(Spacer(1, 2 * mm))
+            except Exception:
+                logo_path = None
 
-        # Columna derecha: tipo de documento + número
+        left_cell.append(Paragraph(cfg.razon_social.upper(), self._estilos['emisor_nombre']))
+        if cfg.actividad_economica:
+            left_cell.append(Paragraph(f"Actividad Económica: {cfg.actividad_economica}", self._estilos['emisor_dato']))
+        if cfg.direccion:
+            left_cell.append(Paragraph(f"Dirección: {cfg.direccion}", self._estilos['emisor_dato']))
+        if cfg.telefono:
+            left_cell.append(Paragraph(f"Tel: {cfg.telefono}", self._estilos['emisor_dato']))
+        if cfg.email:
+            left_cell.append(Paragraph(f"Email: {cfg.email}", self._estilos['emisor_dato']))
+
+        # Columna derecha: tipo de documento + número + timbrado + RUC
         estab   = str(data.get('establecimiento', '001')).zfill(3)
         punto   = str(data.get('punto', '001')).zfill(3)
         numero  = str(data.get('numero', 1)).zfill(7)
         nro_str = f"{estab}-{punto}-{numero}"
 
         col_doc = [
+            Paragraph(f"RUC: {cfg.ruc}", self._estilos['ruc_doc']),
+            Spacer(1, 3 * mm),
             Paragraph(label_tipo, self._estilos['tipo_doc']),
             Paragraph(nro_str, self._estilos['nro_doc']),
             Paragraph(f"Timbrado: {data.get('timbrado', '—')}", self._estilos['timbrado']),
         ]
 
-        # Con logo: 3 columnas [logo | emisor | doc]; sin logo: 2 columnas [emisor | doc]
-        _W_DOC = 58 * mm
-        if logo_path:
-            logo_img = None
-            try:
-                logo_img = RLImage(logo_path, width=32 * mm, height=18 * mm, kind='proportional')
-            except Exception:
-                pass
-            if logo_img:
-                _W_LOGO  = 36 * mm
-                _W_EMIS  = _PAGE_W - _W_LOGO - _W_DOC
-                tabla = Table(
-                    [[logo_img, emisor_lines, col_doc]],
-                    colWidths=[_W_LOGO, _W_EMIS, _W_DOC],
-                )
-            else:
-                logo_path = None  # fallback a sin logo
-
-        if not logo_path:
-            _W_EMIS = _PAGE_W - _W_DOC
-            tabla = Table(
-                [[emisor_lines, col_doc]],
-                colWidths=[_W_EMIS, _W_DOC],
-            )
-
+        _W_DOC  = 65 * mm
+        _W_EMIS = _PAGE_W - _W_DOC
+        tabla = Table([[left_cell, col_doc]], colWidths=[_W_EMIS, _W_DOC])
         tabla.setStyle(TableStyle([
             ('VALIGN',       (0, 0), (-1, -1), 'TOP'),
             ('LEFTPADDING',  (0, 0), (-1, -1), 5),
@@ -320,7 +306,7 @@ class KuDEGenerator:
             tabla,
         ]
 
-    def _seccion_receptor(self, data: dict, tipo: int) -> list:
+    def _seccion_receptor(self, data: dict, tipo: int, fecha_emision: Optional[str] = None) -> list:
         c = data.get('cliente', {})
         label = 'DATOS DEL RECEPTOR' if tipo != 4 else 'DATOS DEL PROVEEDOR'
         rows = [
@@ -332,6 +318,8 @@ class KuDEGenerator:
             rows.append(['Teléfono:', c.get('telefono')])
         if c.get('email'):
             rows.append(['Email:', c.get('email')])
+        if fecha_emision:
+            rows.append(['Fecha emisión:', _fmt_date(fecha_emision)])
 
         tabla = Table(rows, colWidths=[_W_LABEL, _W_VALUE])
         tabla.setStyle(self._estilo_tabla_datos())
@@ -594,6 +582,9 @@ class KuDEGenerator:
                 textColor=COLOR_HEADER, alignment=TA_CENTER, spaceAfter=2),
             'timbrado': ps('timbrado',
                 fontSize=7, textColor=COLOR_GRAY, alignment=TA_CENTER),
+            'ruc_doc': ps('ruc_doc',
+                fontSize=8, fontName='Helvetica-Bold',
+                textColor=COLOR_HEADER, alignment=TA_CENTER),
             'seccion_titulo': ps('seccion_titulo',
                 fontSize=8, fontName='Helvetica-Bold',
                 textColor=colors.white, backColor=COLOR_SUBHEADER,

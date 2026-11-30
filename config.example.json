@@ -26,5 +26,6 @@
   "direccion": "Tu dirección",
   "telefono": "0981000000",
   "email": "tu@empresa.com",
-  "api_keys": ["CAMBIA-ESTA-API-KEY"]
+  "api_keys": ["CAMBIA-ESTA-API-KEY"],
+  "logo_path": ""
 }

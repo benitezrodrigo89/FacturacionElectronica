@@ -77,6 +77,7 @@ def get_sifen_config() -> SifenConfig:
         direccion=c.get('direccion', ''),
         telefono=c.get('telefono', ''),
         email=c.get('email', ''),
+        logo_path=c.get('logo_path') or None,
     )
     # Atributos extra para que _prepare_params use código y descripción correctos
     cfg.actividad_economica_codigo      = c.get('actividad_economica_codigo', '0')
