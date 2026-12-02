@@ -333,15 +333,17 @@ class RepositorioDE:
         conn.commit()
         return updated > 0
 
-    def listar_para_regenerar(self, limite: int = 200) -> list:
+    def listar_para_regenerar(self, limite: int = 200, periodo: str = 'todo') -> list:
         """Devuelve los DEs con data_json en estados regenerables."""
+        filtro_fecha = self._FILTROS_PERIODO.get(periodo, '1=1')
         conn = self.db.conectar()
         with conn.cursor() as cur:
-            cur.execute("""
+            cur.execute(f"""
                 SELECT cdc, estado, data_json
                 FROM documentos_electronicos
                 WHERE estado IN ('rechazado', 'pendiente', 'error')
                   AND data_json IS NOT NULL
+                  AND {filtro_fecha}
                 ORDER BY fecha_emision
                 LIMIT %s
             """, (limite,))

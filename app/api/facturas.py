@@ -470,7 +470,7 @@ async def corregir_receptor(
 
 
 @router.post('/documentos/regenerar-xml', summary="Regenerar XML de documentos con config actual")
-async def regenerar_xml_masivo(_key: str = Depends(require_api_key)):
+async def regenerar_xml_masivo(periodo: str = 'hoy', _key: str = Depends(require_api_key)):
     """
     Regenera el XML firmado de todos los documentos en estado rechazado/pendiente/error
     usando el config actual del emisor (ruc, actividad económica, timbrado, etc.).
@@ -490,7 +490,7 @@ async def regenerar_xml_masivo(_key: str = Depends(require_api_key)):
     try:
         db.conectar()
         repo  = RepositorioDE(db)
-        filas = repo.listar_para_regenerar()
+        filas = repo.listar_para_regenerar(periodo=periodo)
         db.cerrar()
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
