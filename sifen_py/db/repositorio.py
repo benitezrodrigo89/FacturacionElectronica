@@ -306,6 +306,47 @@ class RepositorioDE:
         logger.info(f"Receptor corregido — CDC: {cdc[:20]}… | nuevo RUC: {ruc_receptor}")
         return updated > 0
 
+    def regenerar_xml(
+        self,
+        cdc:         str,
+        xml_firmado: str,
+    ) -> bool:
+        """Reemplaza el XML firmado de un DE en estado regenerable y lo resetea a pendiente."""
+        conn = self.db.conectar()
+        with conn.cursor() as cur:
+            cur.execute("""
+                UPDATE documentos_electronicos SET
+                    xml_firmado            = %(xml_firmado)s,
+                    estado                 = 'pendiente',
+                    codigo_sifen           = NULL,
+                    descripcion_sifen      = NULL,
+                    protocolo_lote         = NULL,
+                    protocolo_autorizacion = NULL,
+                    respuesta_xml          = NULL,
+                    fecha_envio            = NULL,
+                    fecha_respuesta        = NULL,
+                    intentos               = 0
+                WHERE cdc = %(cdc)s
+                  AND estado IN ('rechazado', 'pendiente', 'error')
+            """, {'cdc': cdc, 'xml_firmado': xml_firmado})
+            updated = cur.rowcount
+        conn.commit()
+        return updated > 0
+
+    def listar_para_regenerar(self, limite: int = 200) -> list:
+        """Devuelve los DEs con data_json en estados regenerables."""
+        conn = self.db.conectar()
+        with conn.cursor() as cur:
+            cur.execute("""
+                SELECT cdc, estado, data_json
+                FROM documentos_electronicos
+                WHERE estado IN ('rechazado', 'pendiente', 'error')
+                  AND data_json IS NOT NULL
+                ORDER BY fecha_emision
+                LIMIT %s
+            """, (limite,))
+            return cur.fetchall()
+
     # ─────────────────────────────────────────────────────────────────
     # LECTURA
     # ─────────────────────────────────────────────────────────────────

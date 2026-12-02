@@ -469,6 +469,79 @@ async def corregir_receptor(
     }
 
 
+@router.post('/documentos/regenerar-xml', summary="Regenerar XML de documentos con config actual")
+async def regenerar_xml_masivo(_key: str = Depends(require_api_key)):
+    """
+    Regenera el XML firmado de todos los documentos en estado rechazado/pendiente/error
+    usando el config actual del emisor (ruc, actividad económica, timbrado, etc.).
+
+    Útil cuando cambió algún dato del emisor en config.json y los documentos
+    almacenados tienen el XML desactualizado.
+
+    Devuelve un resumen con los CDCs procesados, omitidos y errores.
+    """
+    import json as _json
+
+    sifen_config = get_sifen_config()
+    wrapper      = XMLGeneratorWrapper(sifen_config)
+    signer       = XMLSigner(sifen_config)
+
+    db = Conexion()
+    try:
+        db.conectar()
+        repo  = RepositorioDE(db)
+        filas = repo.listar_para_regenerar()
+        db.cerrar()
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+    procesados = []
+    omitidos   = []
+    errores    = []
+
+    for fila in filas:
+        fila  = dict(fila) if hasattr(fila, 'keys') else fila
+        cdc   = fila['cdc']
+        estado = fila['estado']
+        data_json_raw = fila.get('data_json')
+
+        if not data_json_raw:
+            omitidos.append({'cdc': cdc, 'motivo': 'sin data_json'})
+            continue
+
+        try:
+            data        = _json.loads(data_json_raw)
+            xml_gen     = wrapper.generar_xml_de(data)
+            xml_firmado = signer.firmar_xml(xml_gen)
+        except Exception as e:
+            errores.append({'cdc': cdc, 'error': str(e)})
+            continue
+
+        try:
+            db2 = Conexion()
+            db2.conectar()
+            repo2 = RepositorioDE(db2)
+            ok    = repo2.regenerar_xml(cdc=cdc, xml_firmado=xml_firmado)
+            db2.cerrar()
+        except Exception as e:
+            errores.append({'cdc': cdc, 'error': f'BD: {e}'})
+            continue
+
+        if ok:
+            procesados.append({'cdc': cdc, 'estado_anterior': estado})
+        else:
+            omitidos.append({'cdc': cdc, 'motivo': 'no actualizado (ya no está en estado regenerable)'})
+
+    return {
+        'procesados': len(procesados),
+        'omitidos':   len(omitidos),
+        'errores':    len(errores),
+        'detalle_procesados': procesados,
+        'detalle_omitidos':   omitidos,
+        'detalle_errores':    errores,
+    }
+
+
 @router.post('/inutilizaciones', status_code=201, summary="Inutilizar rango de numeración")
 async def inutilizar_numeracion(req: InutilizacionRequest, _key: str = Depends(require_api_key)):
     """
